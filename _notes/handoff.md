@@ -26,6 +26,7 @@
 | `seen/scene/paradise.html` | SEEN 첫 장면(악뮤 '소문의 낙원', 2026-11-07 강릉). Three.js 애니 셀 장면: 사진 기준 배경·바위·길, 낡은 픽업트럭, 두 인물, 수풀, 요정 무리. 배경과 트럭 장면을 따로 그려 합친 뒤 먹선·색 보정 |
 | `seen/scene/woman.js`, `seen/scene/man.js` | 장면의 두 인물(수현·찬혁)을 코드로 만드는 모듈. 머리카락은 몸·팔과 겹치지 않게 충돌 처리 |
 | `seen/scene/woman-test.html` | 인물 점검 화면(`?who=man`, `?view=…` 또는 `?cam=x,y,z&tgt=x,y,z`) |
+| `seen/frame-enaga.js` | 닛쇼 고개 카드 테두리(흰 종이, 마가목 가지의 흰머리오목눈이, 삿포로~구시로 길). `data.js` 에 `frame: "enaga"` 라고 적은 항목만 쓴다 |
 | `seen/scene/nissho.html`, `seen/scene/nissho/` | SEEN 둘째 장면(닛쇼 고개, 2026-08-30 홋카이도). `scene.js` 가 무대·빛·배경을 만들고, 두 사람은 미리 뽑은 메시(`art/people.pack`, 5MB, `unpack.js` 로 푼다)를 쓴다. `animals.js` 는 90초마다 여우(6초)·사슴(32초)·곰(66초)을 차례로 내보낸다. `?embed`·`?zoom`·`?down`·`tilt`·`ready` 는 강릉 장면과 같다. 첫 화면 그림은 `seen/img/nissho-first.webp` |
 | `seen/scene/methods-demo.html`, `methods-demo-2.html`, `paradise-poly.html` | 장면 방식 시험본(보관용) |
 | `card/index.html` | 카드 페이지: 빵의시간 창가 3D 장면(Three.js, CDN), 크리스마스·벚꽃·빼빼로 테마 전환(고른 테마의 물체만 만들고 바꿀 때 이전 테마는 지움), 장면 좌우 드래그, 머그 인쇄 이미지 올리기·조정, 확대해서 보기, 이미지·5초 영상 저장(항상 1920×1080 전체 장면), 공유. 한 파일로 완결되고 로고 손글씨는 파일 안에 들어 있음 |

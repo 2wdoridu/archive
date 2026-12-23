@@ -74,12 +74,12 @@ function clothMat(kind, map) {
       void RE_Direct_Hair(const in IncidentLight L,const in vec3 p,const in vec3 n,const in vec3 v,const in vec3 cn,const in PhysicalMaterial mt,inout ReflectedLight r){
         float nl=dot(n,L.direction),df=clamp(nl*.8+.2,0.,1.); r.directDiffuse+=df*L.color*BRDF_Lambert(mt.diffuseColor);
         vec3 H=normalize(L.direction+v); float g=smoothstep(-.05,.35,nl);
-        r.directSpecular+=L.color*g*(vec3(.95,.92,.90)*lobe(normalize(hT+n*.10),H,140.)*.060+mix(vec3(.5),mt.diffuseColor*9.,.6)*lobe(normalize(hT-n*.12),H,30.)*.024); }
+        r.directSpecular+=L.color*g*(vec3(.95,.92,.90)*lobe(normalize(hT+n*.10),H,90.)*.022+mix(vec3(.5),mt.diffuseColor*9.,.6)*lobe(normalize(hT-n*.12),H,18.)*.022); }
       #undef RE_Direct
       #define RE_Direct RE_Direct_Hair
       void main() {`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
-        { hT=normalize(vT.xyz-normal*dot(vT.xyz,normal)); vec3 B=cross(normal,hT); float du=.010;vec3 k=clamp(1.5-fwidth(vU)*vec3(7.,17.,41.)*2.2,0.,1.);float fd=1.,a=strand(vU,vT.w,k),b=strand(vU+du,vT.w,k); normal=normalize(normal-B*(b-a)/du*.075*fd); hT=normalize(hT-normal*dot(hT,normal)+normal*(a-.5)*.22); diffuseColor.rgb*=mix(1.,.62+.76*a,fd); }`); }; }
+        { hT=normalize(vT.xyz-normal*dot(vT.xyz,normal)); vec3 B=cross(normal,hT); float du=.010;vec3 k=clamp(1.5-fwidth(vU)*vec3(7.,17.,41.)*2.2,0.,1.);float fd=1.,a=strand(vU,vT.w,k),b=strand(vU+du,vT.w,k); normal=normalize(normal-B*(b-a)/du*.085*fd); hT=normalize(hT-normal*dot(hT,normal)+normal*(a-.5)*.22); diffuseColor.rgb*=mix(1.,.62+.76*a,fd); }`); }; }
   m.customProgramCacheKey = () => "cloth-" + kind + !!map; return m;
 }
 
