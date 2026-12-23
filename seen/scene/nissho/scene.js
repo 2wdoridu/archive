@@ -1,14 +1,14 @@
 // 닛쇼 고개 v02 — 실제 입체. 사람은 build/ 에서 빚은 메시(art/people.*), 나머지는 여기서 만든다.
 // 단위 미터, 바닥 y=0, 카메라 쪽 +z.
 import * as THREE from "three";
-import { unpack } from "./unpack.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
 const Q = new URLSearchParams(location.search), canvas = document.querySelector("canvas"), W = 1080, H = 1440;
 const LITE = matchMedia("(pointer: coarse)").matches;
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-const url = f => new URL(f, import.meta.url).href;
+// scene.js 를 부를 때 붙인 ?v= 를 딸린 파일에도 그대로 붙인다(새 파일과 옛 파일이 섞이지 않게)
+const VER = new URL(import.meta.url).search, url = f => new URL(f + VER, import.meta.url).href, { unpack } = await import(url("unpack.js"));
 const [meta, packed, letters, skyTex, badgeTex] = await Promise.all([
   fetch(url("art/people.json")).then(r => r.json()), fetch(url("art/people.pack")).then(r => new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()), fetch(url("art/letters.json")).then(r => r.json()),
   new THREE.TextureLoader().loadAsync(url("art/sky.webp")), new THREE.TextureLoader().loadAsync(url("art/badge.png"))]);
@@ -44,7 +44,8 @@ float nn(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h
 \n`;
 const KIND = {
   skin: { o: { roughness: 0.5, sheen: 0.5, sheenRoughness: 0.5, sheenColor: "#ff9f7a" }, h: "0.", skin: 1 },
-  hair: { o: { roughness: 0.56, sheen: 0.3, sheenRoughness: 0.45, sheenColor: "#7d7076" }, h: ".0005*nn(vObj*vec3(300.,50.,300.))" },
+  hair: { o: { roughness: 0.55, specularIntensity: 0.6 }, h: "0.", hair: 1 },
+  brow: { o: { roughness: 0.6 }, h: "0." },
   cotton: { o: { roughness: 0.88, sheen: 0.35, sheenRoughness: 0.7, sheenColor: "#9aa0ad" }, h: ".0010*nn(vObj*300.)+.0012*nn(vObj*vec3(55.,75.,55.))" },
   knit: { o: { roughness: 0.92, sheen: 0.3, sheenRoughness: 0.8, sheenColor: "#ffffff" }, h: ".0009*nn(vObj*vec3(420.,240.,420.))" },
   fleece: { o: { roughness: 1, sheen: 0.9, sheenRoughness: 0.55, sheenColor: "#3f414c" }, h: ".0042*nn(vObj*150.)+.0022*nn(vObj*330.)" },
@@ -64,6 +65,21 @@ function clothMat(kind, map) {
       .replace("#include <aomap_fragment>", `{ float ao=${kind === "gloss" ? "mix(vC.a,1.,.65)" : k.skin ? "mix(vC.a,1.,.35)" : "vC.a"}; vec3 aoc=${k.skin ? "pow(vec3(ao),vec3(.75,1.15,1.3))" : "vec3(ao)"}; reflectedLight.indirectDiffuse*=aoc*mix(.75,1.12,ao); reflectedLight.indirectSpecular*=ao*ao; reflectedLight.directDiffuse*=mix(vec3(1.),aoc,.45); reflectedLight.directSpecular*=ao;
         ${k.skin ? "float wrap=1.-abs(dot(normal,normalize(vViewPosition)));reflectedLight.indirectDiffuse+=lin*vec3(.16,.055,.03)*(.35+wrap)*ao;" : ""} }`);
   };
+  // 머리카락: 결 방향(aTan)을 따라 가는 골을 내고, 윤기가 결에 수직인 띠로 흐르게 한다
+  if (k.hair) { const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s);
+    s.vertexShader = "attribute vec4 aTan;attribute float aU;varying vec4 vT;varying float vU;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvT=vec4(normalMatrix*aTan.xyz,aTan.w);vU=aU;");
+    s.fragmentShader = s.fragmentShader.replace("void main() {", `varying vec4 vT;varying float vU;vec3 hT;
+      float strand(float u,float id,vec3 k){return .5+(nn(vec3(u*7.+id*31.,id*9.,2.))-.5)*.60*k.x+(nn(vec3(u*17.+id*17.,id*5.,7.))-.5)*.34*k.y+(nn(vec3(u*41.,id*3.,11.))-.5)*.2*k.z;}
+      float lobe(vec3 T,vec3 H,float e){float d=dot(T,H);return smoothstep(-1.,0.,d)*pow(max(0.,1.-d*d),e*.5);}
+      void RE_Direct_Hair(const in IncidentLight L,const in vec3 p,const in vec3 n,const in vec3 v,const in vec3 cn,const in PhysicalMaterial mt,inout ReflectedLight r){
+        float nl=dot(n,L.direction),df=clamp(nl*.8+.2,0.,1.); r.directDiffuse+=df*L.color*BRDF_Lambert(mt.diffuseColor);
+        vec3 H=normalize(L.direction+v); float g=smoothstep(-.05,.35,nl);
+        r.directSpecular+=L.color*g*(vec3(.95,.92,.90)*lobe(normalize(hT+n*.10),H,140.)*.060+mix(vec3(.5),mt.diffuseColor*9.,.6)*lobe(normalize(hT-n*.12),H,30.)*.024); }
+      #undef RE_Direct
+      #define RE_Direct RE_Direct_Hair
+      void main() {`)
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+        { hT=normalize(vT.xyz-normal*dot(vT.xyz,normal)); vec3 B=cross(normal,hT); float du=.010;vec3 k=clamp(1.5-fwidth(vU)*vec3(7.,17.,41.)*2.2,0.,1.);float fd=1.,a=strand(vU,vT.w,k),b=strand(vU+du,vT.w,k); normal=normalize(normal-B*(b-a)/du*.075*fd); hT=normalize(hT-normal*dot(hT,normal)+normal*(a-.5)*.22); diffuseColor.rgb*=mix(1.,.62+.76*a,fd); }`); }; }
   m.customProgramCacheKey = () => "cloth-" + kind + !!map; return m;
 }
 
@@ -78,10 +94,11 @@ for (const [who, d] of Object.entries(meta)) {
     geo.setAttribute("position", new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(P, 4), 3, 0, true));
     geo.setAttribute("normal", new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(N, 4), 3, 0, true));
     geo.setAttribute("aCol", new THREE.BufferAttribute(new Uint8Array(bin, p.col, p.nv * 4), 4, true));
+    if (p.tan !== undefined) { geo.setAttribute("aTan", new THREE.BufferAttribute(new Int8Array(bin, p.tan, p.nv * 4), 4, true)); geo.setAttribute("aU", new THREE.InterleavedBufferAttribute(geo.attributes.position.data, 1, 3, true)); }
     geo.setIndex(new THREE.BufferAttribute(p.wide ? new Uint32Array(bin, p.idx, p.ni) : new Uint16Array(bin, p.idx, p.ni), 1));
     if (p.uv === "tee") { const uv = new Float32Array(p.nv * 2); for (let i = 0; i < p.nv; i++) { const x = P[i * 4] / 65535 * p.size + p.lo[0], y = P[i * 4 + 1] / 65535 * p.size + p.lo[1]; uv.set(N[i * 4 + 2] > 20 ? [(x + 0.17) / 0.34, (y - 0.83) / 0.34] : [0, 0], i * 2); } geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); }
     geo.boundingSphere = new THREE.Sphere(V3(0.5, 0.5, 0.5), 1);
-    const m = clothMat(p.mat, p.uv ? teeText : null); m.userData = { size: { value: p.size }, lo: { value: V3(...p.lo) } };
+    const m = clothMat(p.mat === "hair" && p.tan === undefined ? "brow" : p.mat, p.uv ? teeText : null); m.userData = { size: { value: p.size }, lo: { value: V3(...p.lo) } };
     const o = new THREE.Mesh(geo, m); o.name = p.name; o.scale.setScalar(p.size); o.position.set(...p.lo); if (p.head) o.position.sub(pivot);
     o.castShadow = !/eyes|smile|brows|mouth|tongue|teeth/.test(p.name); o.receiveShadow = true; (p.head ? head : g).add(o);
   }
@@ -208,14 +225,14 @@ const sway = (m, amt) => { m.onBeforeCompile = s => { s.uniforms.uTime = uTime; 
   dome.renderOrder = -1; scene.add(dome);
 }
 
-// ── 시점: 마우스를 따라 기울고, 끌면 옆까지 돈다. 두 번 누르면 처음 자리로
+// ── 시점: 강릉 장면과 같다. 마우스가 있을 때만 기울고 가만두면 멈춰 있다. 이 장면만 따로 열면 끌어서 옆까지 돌 수 있고, 두 번 누르면 처음 자리로
 const R = HOME.clone().sub(LOOK), rad = R.length(), pit0 = Math.asin(R.y / rad), cl = (v, a = 1) => Math.max(-a, Math.min(a, v));
-const tgt = { x: 0, y: 0 }, held = { x: 0, y: 0 }, cur = { x: 0, y: 0 }; let drag = null, touched = -1e9, span = 0.30;
+const tgt = { x: 0, y: 0 }, held = { x: 0, y: 0 }, cur = { x: 0, y: 0 }; const zoomK = { to: 1, now: 1 }; let drag = null;   // zoomK: 각도 폭 배율(SEEN 상세가 보내 준다)
 const LIM = 1.0;   // 끌어서 도는 최대 각도(라디안)
 const place = (yaw, pit) => { const p = pit0 + pit, d = rad * (1 - 0.04 * Math.abs(yaw)); cam.position.set(LOOK.x + d * Math.cos(p) * Math.sin(yaw), LOOK.y + d * Math.sin(p), LOOK.z + d * Math.cos(p) * Math.cos(yaw)); cam.lookAt(LOOK); };
 const wild = { seen: 0, act: null };   // seen: 여우가 멈춰 있을 때 두 사람이 살짝 내려다보는 정도
 const pose = (t, yaw, pit) => { uTime.value = t; wild.act?.(t); let i = 0; for (const { g, head } of Object.values(folk)) { const f = t + i * 1.9; g.scale.set(1, 1 + 0.0022 * Math.sin(f * 1.7), 1); g.rotation.z = 0.006 * Math.sin(f * 0.8); head.rotation.set(-pit * 0.35 + 0.16 * wild.seen + 0.012 * Math.sin(f * 0.9), cl(yaw, 0.5) * 0.28, 0.022 * Math.sin(f * 0.8 + 0.6)); i++; } };
-const wildReady = import("./animals.js?v=20261223-2").then(m => m.loadAnimals({ THREE, scene, clothMat, slope, url, wild }));
+const wildReady = import(url("animals.js")).then(m => m.loadAnimals({ THREE, scene, clothMat, slope, url, wild }));
 if (Q.has("still")) {
   await wildReady;
   const n = k => Q.get(k)?.split(",").map(Number), v = n("v") || [0, 0]; place(v[0], v[1]); pose(parseFloat(Q.get("t")) || 0, v[0], v[1]);
@@ -223,16 +240,16 @@ if (Q.has("still")) {
   if (Q.has("hide")) scene.traverse(o => { if (Q.get("hide").split(",").includes(o.name)) o.visible = false; });
   renderer.render(scene, cam);
 } else {
-  const aim = e => { const r = canvas.getBoundingClientRect(); tgt.x = cl((e.clientX - r.left) / r.width * 2 - 1); tgt.y = cl((e.clientY - r.top) / r.height * 2 - 1); touched = performance.now(); };
-  addEventListener("pointermove", e => { if (drag) { held.x = cl(drag.hx - (e.clientX - drag.x) / canvas.clientWidth * 1.9, LIM); held.y = cl(drag.hy + (e.clientY - drag.y) / canvas.clientHeight * 0.8, 0.22); touched = performance.now(); } else if (e.pointerType === "mouse") aim(e); });
+  const aim = e => { const r = canvas.getBoundingClientRect(); tgt.x = cl((e.clientX - r.left) / r.width * 2 - 1); tgt.y = cl((e.clientY - r.top) / r.height * 2 - 1); };
+  addEventListener("pointermove", e => { if (drag) { held.x = cl(drag.hx - (e.clientX - drag.x) / canvas.clientWidth * 1.9, LIM); held.y = cl(drag.hy + (e.clientY - drag.y) / canvas.clientHeight * 0.8, 0.22); } else if (e.pointerType === "mouse") aim(e); });
   canvas.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, hx: held.x, hy: held.y }; canvas.setPointerCapture(e.pointerId); });
   for (const ev of ["pointerup", "pointercancel"]) addEventListener(ev, e => { drag = null; if (e.pointerType !== "mouse") held.x = held.y = 0; });
   canvas.addEventListener("dblclick", () => { held.x = held.y = 0; });
-  document.documentElement.addEventListener("pointerleave", () => { tgt.x = tgt.y = 0; touched = -1e9; });
-  addEventListener("message", e => { if (e.origin === location.origin && e.data?.type === "tilt") { tgt.x = cl(e.data.x); tgt.y = cl(e.data.y); if (e.data.k) span = 0.17 * e.data.k; touched = performance.now(); } });
+  document.documentElement.addEventListener("pointerleave", () => { tgt.x = tgt.y = 0; });
+  addEventListener("message", e => { if (e.origin === location.origin && e.data?.type === "tilt") { tgt.x = cl(e.data.x); tgt.y = cl(e.data.y); if (e.data.k) zoomK.to = e.data.k; } });
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches; let last = performance.now(), t = 0;
-  const tick = now => { if (LITE && now - last < 30) { requestAnimationFrame(tick); return; } const dt = Math.min(0.05, (now - last) / 1000); last = now; if (!calm) t += dt; const idle = !calm && !drag && now - touched > 3000;
-    const x = held.x + (idle ? 0.16 * Math.sin(t * 0.4) : tgt.x * span), y = held.y + (idle ? 0.02 * Math.sin(t * 0.3) : tgt.y * 0.07), k = 1 - Math.exp(-dt * 6); cur.x += (cl(x, LIM) - cur.x) * k; cur.y += (y - cur.y) * k;
+  const tick = now => { if (LITE && now - last < 30) { requestAnimationFrame(tick); return; } const dt = Math.min(0.05, (now - last) / 1000); last = now; if (!calm) t += dt;
+    const k = 1 - Math.exp(-dt * 3.7); zoomK.now += (zoomK.to - zoomK.now) * k; const x = held.x + tgt.x * 0.07 * zoomK.now, y = held.y - tgt.y * 0.02 * zoomK.now; cur.x += (cl(x, LIM) - cur.x) * k; cur.y += (y - cur.y) * k;
     place(cur.x, Math.max(-0.12, cur.y)); pose(t, cur.x, cur.y); renderer.render(scene, cam); if (!window.__ready) { window.__ready = true; parent !== window && parent.postMessage({ type: "ready" }, location.origin); } requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
 }
