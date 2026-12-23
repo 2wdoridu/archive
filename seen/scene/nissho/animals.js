@@ -1,6 +1,6 @@
-// 이따금 지나가는 동물. 90초를 한 바퀴로 여우 → 사슴 → 곰이 한 마리씩 나온다.
+// 이따금 지나가는 동물. 146초를 한 바퀴로 여우 → 사슴 → 곰이 한 마리씩 나온다. 한 마리가 나가고 다음까지 약 30초.
 import { unpack } from "./unpack.js";
-const LOOP = 90, FOX = 6, DEER = 32, BEAR = 66;
+const LOOP = 146, FOX = 15, DEER = 62, BEAR = 119;
 const cl = (v, a, b) => Math.max(a, Math.min(b, v)), ease = (a, b, x) => { const t = cl((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const hold = (u, a, b, f) => ease(a, a + f, u) * (1 - ease(b - f, b, u));   // a 에서 켜지고 b 에서 꺼진다
 export async function loadAnimals({ THREE, scene, clothMat, slope, url, wild }) {
@@ -33,7 +33,12 @@ export async function loadAnimals({ THREE, scene, clothMat, slope, url, wild }) 
   const trip = (u, d1, d2, v, rest) => { const R = 0.7, t1 = d1 / v + R / 2, t2 = t1 + rest; if (u < t1 - R) return [v * u, 1, -1]; if (u < t1) { const q = u - t1 + R; return [v * (t1 - R) + v * (q - q * q / (2 * R)), ease(0, 1, 1 - q / R), -1]; } if (u < t2) return [d1, 0, u - t1]; const q = u - t2; if (q < R) return [d1 + v * q * q / (2 * R), ease(0, 1, q / R), -1]; return [d1 + v * (q - R / 2), 1, -1]; };
   const end = (d1, d2, v, rest) => (d1 + d2) / v + 0.7 + rest;
   const { fox, deer, bear } = zoo;
-  wild.act = t => {
+  // 다음 동물까지 기다리는 시간을 sec 초 줄인다. 동물이 나와 있는 동안에는 아무 일도 하지 않고 false 를 돌려준다
+  const starts = [FOX, DEER, BEAR, LOOP + FOX]; let skip = 0, clock = 0;
+  wild.wait = () => Object.values(zoo).some(a => a.g.visible) ? 0 : starts.find(s => s > clock % LOOP) - clock % LOOP;
+  wild.hurry = sec => { const w = wild.wait(); if (w <= 0) return false; const d = Math.min(sec, w); skip += d; clock += d; return true; };
+  wild.act = now => {
+    const t = clock = now + skip;
     const k = Math.floor(t / LOOP), u0 = t - k * LOOP; wild.seen = 0;
     { // 여우: 두 사람 앞을 지나다 가운데에서 카메라를 본다. 다음 바퀴에는 반대로 간다
       const u = u0 - FOX, dir = k % 2 ? -1 : 1, on = u >= 0 && u < end(5.6, 5.6, 0.95, 4.2); fox.g.visible = on;

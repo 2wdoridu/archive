@@ -22,7 +22,7 @@ const fit = () => { const css = canvas.clientWidth || W, w = Math.round(Math.min
 fit(); addEventListener("resize", fit);
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(28, W / H, 0.1, 9000);
 const HOME = V3(0, 1.90, 7.0), LOOK = V3(0.0, 1.30, 0), SUN = V3(-0.62, 0.78, 0.62).normalize(), HAZE = new THREE.Color("#bcd8ea");
-const uTime = { value: 0 };
+const uTime = { value: 0 }, uRustle = { value: 0 };   // uRustle: 화면을 톡 쳤을 때 덤불과 풀이 부스럭거리는 정도
 // ?zoom=0.9 장면을 작게, ?down=0.08 화면 높이의 그 비율만큼 아래로(SEEN 상세 카드의 테두리 장식 자리). 강릉 장면과 같은 뜻
 { const z = parseFloat(Q.get("zoom")), d = parseFloat(Q.get("down")); if (z > 0) cam.zoom = z; if (d) cam.setViewOffset(W, H, 0, -d * H, W, H); cam.updateProjectionMatrix(); }
 
@@ -169,8 +169,8 @@ const FZ = -2.35;
 
 // ── 비탈: 잎을 하나하나 붙인 덤불, 풀, 들꽃
 const slope = (x, z) => { const t = Math.max(0, FZ - 0.35 - z); return -0.02 - 0.10 * t - 0.028 * t * t; };
-const sway = (m, amt) => { m.onBeforeCompile = s => { s.uniforms.uTime = uTime; s.vertexShader = "uniform float uTime;\n" + s.vertexShader.replace("#include <project_vertex>", `vec4 mvPosition=instanceMatrix*vec4(transformed,1.);vec3 ip=instanceMatrix[3].xyz;
-    float w=sin(uTime*1.4+ip.x*1.1+ip.z*.6)+.5*sin(uTime*3.1+ip.x*3.7+ip.y*5.);mvPosition.x+=w*${amt};mvPosition.y+=w*${amt}*.35;mvPosition=modelViewMatrix*mvPosition;gl_Position=projectionMatrix*mvPosition;`); }; return m; };
+const sway = (m, amt) => { m.onBeforeCompile = s => { s.uniforms.uTime = uTime; s.uniforms.uRustle = uRustle; s.vertexShader = "uniform float uTime,uRustle;\n" + s.vertexShader.replace("#include <project_vertex>", `vec4 mvPosition=instanceMatrix*vec4(transformed,1.);vec3 ip=instanceMatrix[3].xyz;
+    float w=sin(uTime*1.4+ip.x*1.1+ip.z*.6)+.5*sin(uTime*3.1+ip.x*3.7+ip.y*5.)+uRustle*4.*sin(uTime*17.+ip.x*7.+ip.y*9.);mvPosition.x+=w*${amt};mvPosition.y+=w*${amt}*.35;mvPosition=modelViewMatrix*mvPosition;gl_Position=projectionMatrix*mvPosition;`); }; return m; };
 {
   const gnd = new THREE.PlaneGeometry(60, 16, 90, 40); gnd.rotateX(-Math.PI / 2); gnd.translate(0, 0, FZ - 8.1); { const p = gnd.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, slope(p.getX(i), p.getZ(i)) - 0.03); gnd.computeVertexNormals(); }
   mesh(gnd, std({ color: "#3d5a22", roughness: 1 })).castShadow = false;
@@ -247,10 +247,12 @@ if (Q.has("still")) {
   canvas.addEventListener("dblclick", () => { held.x = held.y = 0; });
   document.documentElement.addEventListener("pointerleave", () => { tgt.x = tgt.y = 0; });
   addEventListener("message", e => { if (e.origin === location.origin && e.data?.type === "tilt") { tgt.x = cl(e.data.x); tgt.y = cl(e.data.y); if (e.data.k) zoomK.to = e.data.k; } });
+  // SEEN 상세가 휴대폰에서 꽉 찬 화면일 때만 보낸다. 톡 칠 때마다 다음 동물이 1초 빨리 온다
+  addEventListener("message", e => { if (e.origin === location.origin && e.data?.type === "tap" && !calm && wild.hurry?.(1)) uRustle.value = 1; });
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches; let last = performance.now(), t = 0;
-  const tick = now => { if (LITE && now - last < 30) { requestAnimationFrame(tick); return; } const dt = Math.min(0.05, (now - last) / 1000); last = now; if (!calm) t += dt;
+  const tick = now => { if (LITE && now - last < 30) { requestAnimationFrame(tick); return; } const dt = Math.min(0.05, (now - last) / 1000); last = now; if (!calm) t += dt; uRustle.value = uRustle.value < 0.01 ? 0 : uRustle.value * Math.exp(-dt * 3.2);
     const k = 1 - Math.exp(-dt * 3.7); zoomK.now += (zoomK.to - zoomK.now) * k; const x = held.x + tgt.x * 0.07 * zoomK.now, y = held.y - tgt.y * 0.02 * zoomK.now; cur.x += (cl(x, LIM) - cur.x) * k; cur.y += (y - cur.y) * k;
     place(cur.x, Math.max(-0.12, cur.y)); pose(t, cur.x, cur.y); renderer.render(scene, cam); if (!window.__ready) { window.__ready = true; parent !== window && parent.postMessage({ type: "ready" }, location.origin); } requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
 }
-window.__stage = { scene, cam, renderer, folk, THREE }; if (Q.has("still")) window.__ready = true;
+window.__stage = { scene, cam, renderer, folk, THREE, wild, uRustle }; if (Q.has("still")) window.__ready = true;

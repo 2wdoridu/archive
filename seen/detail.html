@@ -9,9 +9,9 @@
 <link rel="icon" href="../icons/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="../icons/favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
-<script src="data.js?v=20261223-7"></script>
-<script src="ticket.js?v=20261223-7"></script>
-<script src="frame-enaga.js?v=20261223-7"></script>
+<script src="data.js?v=20261223-12"></script>
+<script src="ticket.js?v=20261223-12"></script>
+<script src="frame-enaga.js?v=20261223-12"></script>
 <script>
   // 이 기록의 첫 화면 그림을 가장 먼저 받기 시작한다(3D 장면이 뜨기 전에 보여 줄 그림)
   { const q = new URLSearchParams(location.search).get("id");
@@ -22,7 +22,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;500&family=Nanum+Gothic+Coding&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="../style.css?v=20261223-7">
+<link rel="stylesheet" href="../style.css?v=20261223-12">
 <style>
   .detail__media img { aspect-ratio: 3 / 4; object-fit: cover; }
   /* 3D 장면 항목: 화면 높이에 맞춘 3:4 틀에 장면을 띄움 */
@@ -43,7 +43,8 @@
     transition: transform .7s cubic-bezier(.2, .8, .2, 1), box-shadow .7s cubic-bezier(.2, .8, .2, 1);
     touch-action: none; -webkit-user-select: none; user-select: none;
   }
-  .detail__frame.is-enaga:has(.detail__scene) { background: #f6f4ee; }   /* 닛쇼 고개: 담백한 흰 종이(frame-enaga.js) */
+/* 닛쇼 고개: 타로카드 틀(frame-enaga.js). 띠 두께는 다른 카드와 같다 */
+  .detail__frame.is-enaga:has(.detail__scene) { background: #f4eddd; }
   .detail__frame.is-tilt { transition-duration: .12s; }
   .detail__frame.is-flipping { transition: none; }
   @media (max-width: 600px) { .detail__frame:has(.detail__scene) { --pad: 20px; } }
@@ -89,7 +90,7 @@
   }
   /* 크게 보기: 테두리 장식을 숨기고 장면을 화면에 맞춰 키운다. 장면이 3:4 로 그려지므로 비율은 그대로 두고 남는 곳은 어둡게 둔다 */
   body.is-zoom { overflow: hidden; }
-  body.is-zoom .detail__media { position: fixed; inset: 0; z-index: 50; margin: 0; background: #14110e; display: grid; place-items: center; }
+  body.is-zoom .detail__media { touch-action: none; position: fixed; inset: 0; z-index: 50; margin: 0; background: #14110e; display: grid; place-items: center; }
   body.is-zoom .detail__frame:has(.detail__scene) {
     --pad: 0px; width: min(100vw, 75vh); max-width: none;
     border-radius: 0; corner-shape: normal; background: none; box-shadow: none;
@@ -194,7 +195,7 @@ const ZOOM_OUT_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor
 const ZOOM_BTN = `<button type="button" class="card__zoom" aria-label="크게 보기" aria-pressed="false">${ZOOM_IN_ICON}</button>`;
 
 document.getElementById("post").innerHTML = `
-  <div class="detail__media"><div class="detail__frame${s.frame ? ` is-${s.frame}` : ""}">${s.scene ? `<div class="detail__stage"><iframe class="detail__scene" ${s.poster ? "data-src" : "src"}="${s.scene}?embed&zoom=0.9&down=0.08&v=20261223-7" title="${s.title}"></iframe>${s.poster ? `<img class="detail__poster" src="${s.poster}" alt="" aria-hidden="true" decoding="async" fetchpriority="high">` : ""}${cardBack(s)}</div>${cardDeco(s)}` : `<img src="${s.img}" alt="${s.title}">`}</div>${s.scene ? ZOOM_BTN + FLIP_BTN : ""}</div>
+  <div class="detail__media"><div class="detail__frame${s.frame ? ` is-${s.frame}` : ""}">${s.scene ? `<div class="detail__stage"><iframe class="detail__scene" ${s.poster ? "data-src" : "src"}="${s.scene}?embed&zoom=0.9&down=0.08&v=20261223-12" title="${s.title}"></iframe>${s.poster ? `<img class="detail__poster" src="${s.poster}" alt="" aria-hidden="true" decoding="async" fetchpriority="high">` : ""}${cardBack(s)}</div>${cardDeco(s)}` : `<img src="${s.img}" alt="${s.title}">`}</div>${s.scene ? ZOOM_BTN + FLIP_BTN : ""}</div>
   <div class="detail__side info">
     <h1 class="detail__title">${s.title}</h1>
     <p class="info__line">${[s.kind, s.place].filter(Boolean).join(" · ")}</p>
@@ -233,7 +234,7 @@ const scene = document.querySelector(".detail__scene");
 const ornate = document.querySelector(".card__ornate");
 if (ornate) {
   const fr = ornate.parentElement;
-  const redraw = () => (s.frame === "enaga" ? drawEnaga : drawOrnate)(ornate, fr.offsetWidth, fr.offsetHeight, parseFloat(getComputedStyle(fr).paddingLeft));
+  const redraw = () => { const p = parseFloat(getComputedStyle(fr).paddingLeft); if (p > 0) (s.frame === "enaga" ? drawEnaga : drawOrnate)(ornate, fr.offsetWidth, fr.offsetHeight, p); };   // 꽉 찬 화면에서는 띠 폭이 0 이라 그리지 않는다
   new ResizeObserver(redraw).observe(fr); redraw();
 }
 if (scene) {
@@ -257,6 +258,22 @@ if (scene) {
   card.addEventListener("touchmove", e => { e.preventDefault(); touchAt(e.touches[0]); }, { passive: false });
   const end = () => { send(0, 0, 3.2); rest(); };
   card.addEventListener("touchend", end);
+  // 휴대폰에서 톡 치기: 카드면 화면에 꽉 차게 열고, 이미 꽉 찬 화면이면 장면에 알린다(닛쇼 고개는 다음 동물이 1초 빨리 온다)
+  // 끌기(10px 넘게 움직임), 오래 누르기, 두 손가락은 세지 않는다
+  if (matchMedia("(pointer: coarse)").matches) {
+    const area = card.closest(".detail__media"); let tap = null;
+    area.addEventListener("touchstart", e => { tap = e.touches.length === 1 && !e.target.closest("button") ? { x: e.touches[0].clientX, y: e.touches[0].clientY, at: e.timeStamp } : null; }, { passive: true });
+    area.addEventListener("touchmove", e => { if (tap && Math.hypot(e.touches[0].clientX - tap.x, e.touches[0].clientY - tap.y) > 10) tap = null; }, { passive: true });
+    area.addEventListener("touchcancel", () => { tap = null; });
+    area.addEventListener("touchend", e => {
+      const ok = tap && e.timeStamp - tap.at < 350; tap = null;
+      if (!ok || back || flipping) return;
+      if (isZoom()) scene.contentWindow.postMessage({ type: "tap" }, location.origin);
+      else if (card.contains(e.target)) setZoom(true);
+      else return;
+      if (e.cancelable) e.preventDefault();   // 뒤따르는 가짜 클릭이 단추를 누르지 않게
+    });
+  }
   card.addEventListener("touchcancel", end);
 
   // 뒤집기: 90도까지 돌린 순간 앞뒤를 바꾸고 나머지 90도를 마저 돈다
