@@ -27,19 +27,21 @@ export async function loadAnimals({ THREE, scene, clothMat, slope, url, wild }) 
     g.rotation.order = "YXZ"; g.visible = false; scene.add(g); zoo[w] = { g, B, legs };
   }
   const STANCE = 0.62;
-  // air: { w: 떠 있는 정도 0~1, F·B: 앞·뒷발의 [앞뒤, 위로] 자리 }, low: 몸을 낮추는 길이
-  const step = (A, dist, amt, S, lift, bob, air = null, low = 0) => { const cyc = dist * STANCE / S, aw = air ? air.w : 0; A.B.body.position.y = A.B.body.userData.home.y + bob * amt * (1 - aw) * Math.cos(cyc * Math.PI * 4) - low;
+  // air: { w: 떠 있는 정도 0~1, F·B: 앞·뒷발의 [앞뒤, 위로] 자리 }, low: 몸을 낮추는 길이, back: 발은 그대로 두고 몸만 뒤로 빼는 길이
+  // 여우가 웅크리고 뛰어오를 때는 앞다리 팔꿈치가 뒤로 접힌다(걸을 때는 발목이 앞으로 꺾인다). 다리가 곧게 펴진 순간에 바뀌므로 튀지 않는다
+  const step = (A, dist, amt, S, lift, bob, air = null, low = 0, back = 0) => { const fold = A === zoo.fox && (air || back > 0); const cyc = dist * STANCE / S, aw = air ? air.w : 0; A.B.body.position.y = A.B.body.userData.home.y + bob * amt * (1 - aw) * Math.cos(cyc * Math.PI * 4) - low;
     for (const l of A.legs) { const p = ((cyc + l.ph) % 1 + 1) % 1, w = (p - STANCE) / (1 - STANCE), dz = p < STANCE ? S * (0.5 - p / STANCE) : S * (ease(0, 1, w) - 0.5), up = p < STANCE ? 0 : lift * Math.sin(w * Math.PI);
       const pose = air && (l.sg > 0 ? air.F : air.B), DZ = dz * amt * (1 - aw) + (pose ? pose[0] * aw : 0), UP = up * amt * (1 - aw) + (pose ? pose[1] * aw : 0);
-      const y = l.f[0] + UP - (A.B.body.position.y - A.B.body.userData.home.y), z = l.f[1] + DZ, r = cl(Math.hypot(y, z), 0.05, (l.L1 + l.L2) * 0.9995), t = Math.atan2(z, y), c = Math.acos(cl((l.L1 ** 2 + r * r - l.L2 ** 2) / (2 * l.L1 * r), -1, 1));
+      const y = l.f[0] + UP - (A.B.body.position.y - A.B.body.userData.home.y), z = l.f[1] + DZ + back, sg = fold ? -1 : l.sg, r = cl(Math.hypot(y, z), 0.05, (l.L1 + l.L2) * 0.9995), t = Math.atan2(z, y), c = Math.acos(cl((l.L1 ** 2 + r * r - l.L2 ** 2) / (2 * l.L1 * r), -1, 1));
       // 아래를 보는 각은 ±π 근처라 앞쪽(+z)으로 꺾으려면 각을 줄인다
-      const a = t - l.sg * c * 1, ky = Math.cos(a) * l.L1, kz = Math.sin(a) * l.L1, b = Math.atan2(z * r / Math.hypot(y, z) - kz, y * r / Math.hypot(y, z) - ky); l.U.rotation.x = a - l.a0; l.D.rotation.x = (b - l.b0) - (a - l.a0); } };
+      const a = t - sg * c, ky = Math.cos(a) * l.L1, kz = Math.sin(a) * l.L1, b = Math.atan2(z * r / Math.hypot(y, z) - kz, y * r / Math.hypot(y, z) - ky); l.U.rotation.x = a - l.a0; l.D.rotation.x = (b - l.b0) - (a - l.a0); } };
   // 걸어와 멈췄다 다시 간다: [지나온 거리, 걷는 정도 0~1, 멈춘 뒤 흐른 시간]
   const trip = (u, d1, d2, v, rest) => { const R = 0.7, t1 = d1 / v + R / 2, t2 = t1 + rest; if (u < t1 - R) return [v * u, 1, -1]; if (u < t1) { const q = u - t1 + R; return [v * (t1 - R) + v * (q - q * q / (2 * R)), ease(0, 1, 1 - q / R), -1]; } if (u < t2) return [d1, 0, u - t1]; const q = u - t2; if (q < R) return [d1 + v * q * q / (2 * R), ease(0, 1, q / R), -1]; return [d1 + v * (q - R / 2), 1, -1]; };
   const end = (d1, d2, v, rest) => (d1 + d2) / v + 0.7 + rest, mix = (a, b, k) => a + (b - a) * k;
   const { fox, deer, bear } = zoo;
   // 뛰어오른 동안(q 0~1)의 네 발 자리와 몸 기울기. L 은 다리 길이에 맞춘 크기
   const leap = (q, L) => ({ w: hold(q, 0, 1, 0.14), F: [L * mix(0.18, 0.62, ease(0.25, 0.85, q)), L * mix(0.62, 0.12, ease(0.45, 1, q))], B: [L * mix(-0.72, 0.30, ease(0.45, 1, q)), L * mix(0.10, 0.42, ease(0.1, 0.6, q))] });
+  const pounce = q => ({ ...leap(q, 0.24), F: [0.24 * mix(0.50, 0.80, ease(0.1, 0.6, q)), 0.24 * mix(0.50, 0.16, ease(0.35, 0.95, q))] });   // 여우: 앞발을 앞으로 뻗으며 뛴다
   // 몸통 가운데(높이 h)를 축으로 기울인다. 앞이 들리면 음수
   const put = (A, dir, x, y, z, pit, h) => { A.g.position.set(x - dir * h * Math.sin(pit), y + h * (1 - Math.cos(pit)), z); A.g.rotation.set(pit, dir * Math.PI / 2, 0); };
   const rest = (B, ...names) => { for (const n of names) B[n].rotation.set(0, 0, 0); };
@@ -56,8 +58,8 @@ export async function loadAnimals({ THREE, scene, clothMat, slope, url, wild }) 
         B.neck.rotation.set(0.06 + 0.05 * w, 0, 0); B.head.rotation.set(0.04 - 0.04 * w, 0, 0); rest(B, "ear1", "ear-1"); foxTail(B, t * 1.6, 0.12); } },
     { len: J.t3 + (11.2 - J.in - J.len) / J.out, run(u, t, dir) { const B = fox.B, q = cl((u - J.t2) / J.fly, 0, 1), fly = q > 0 && q < 1, after = Math.max(0, u - J.t3), c = u - J.t1;
         const [s0, g0] = trip(Math.min(u, J.t2 - 1e-4), J.in, 9, J.v, 99), s = u < J.t2 ? s0 : J.in + J.len * q + J.out * after, g = u < J.t2 ? g0 : ease(0, 0.12, after);
-        const low = 0.075 * hold(c, 0.15, J.wait, 0.22) + 0.055 * hold(after, 0, 0.30, 0.13) * (after > 0), wig = hold(c, 0.45, J.wait - 0.15, 0.15) * Math.sin(c * 17);   // 뛰기 전에 엉덩이를 씰룩인다
-        const pit = -0.42 * Math.cos(q * Math.PI) * hold(q, 0, 1, 0.18); put(fox, dir, dir * (s - 5.6), 4 * J.h * q * (1 - q), 0.86, pit, 0.3); step(fox, s, g, 0.36, 0.06, 0.012, fly ? leap(q, 0.24) : null, low); B.body.rotation.y = 0.10 * wig;
+        const back = 0.07 * hold(c, 0.15, J.wait, 0.22), low = 0.075 * hold(c, 0.15, J.wait, 0.22) + 0.02 * hold(after, 0, 0.30, 0.13) * (after > 0), wig = hold(c, 0.45, J.wait - 0.15, 0.15) * Math.sin(c * 17);   // 뛰기 전에 엉덩이를 씰룩인다
+        const pit = -0.42 * Math.cos(q * Math.PI) * hold(q, 0, 1, 0.18); put(fox, dir, dir * (s - 5.6 - back), 4 * J.h * q * (1 - q), 0.86, pit, 0.3); step(fox, s, g, 0.36, 0.06, 0.012, fly ? pounce(q) : null, low, back); B.body.rotation.y = 0.06 * wig;
         wild.seen = 0.9 * hold(u, J.t1 - 0.5, J.t3 + 0.7, 0.5); B.neck.rotation.set(0.16 * hold(c, 0.15, J.wait, 0.25), 0, 0); B.head.rotation.set(-0.14 * hold(c, 0.15, J.wait, 0.25), 0, 0); rest(B, "ear1", "ear-1"); foxTail(B, t, 0.30 * hold(u, J.t1, J.t3, 0.3)); B.tail.rotation.y += 0.25 * wig; } },
   ];
 
@@ -73,8 +75,8 @@ export async function loadAnimals({ THREE, scene, clothMat, slope, url, wild }) 
         B.neck.rotation.set(0.06 * Math.sin(s * 6.3), -0.30 * look, 0); B.head.rotation.set(0, -0.55 * look, 0); B.tail.rotation.x = -0.25 * Math.max(0, Math.sin(t * 4)); rest(B, "ear1", "ear-1"); } },
     { len: D.t2 + Math.ceil((15.2 - D.in) / D.len) * D.P, run(u, t) { const B = deer.B, c = u - D.t1, w = Math.max(0, u - D.t2), n = Math.floor(w / D.P), q = cl((w - n * D.P) / D.fly, 0, 1), up = u >= D.t2, fly = up && q < 1, gnd = up ? cl((w - n * D.P - D.fly) / D.ground, 0, 1) : 0;
         const s = up ? D.in + D.len * (n + 0.88 * q + 0.12 * gnd) : trip(Math.min(u, D.t2 - 1e-4), D.in, 9, D.v, 99)[0], g = up ? 0 : trip(Math.min(u, D.t2 - 1e-4), D.in, 9, D.v, 99)[1], alert = hold(c, 0.05, D.wait, 0.12);
-        const low = 0.10 * hold(c, D.wait - 0.35, D.wait + 0.02, 0.17) + 0.09 * Math.sin(gnd * Math.PI), pit = fly ? -0.26 * Math.cos(q * Math.PI) * hold(q, 0, 1, 0.18) : 0;
-        deerAt(s, fly ? 4 * D.h * q * (1 - q) : 0, pit); step(deer, s, g, 0.62, 0.10, 0.012, fly ? leap(q, 0.62) : null, low);
+        const coil = up ? 0 : hold(c, D.wait - 0.45, D.wait, 0.20), back = 0.17 * coil, low = 0.025 * coil + 0.03 * Math.sin(gnd * Math.PI), pit = fly ? -0.26 * Math.cos(q * Math.PI) * hold(q, 0, 1, 0.18) : 0;
+        deerAt(s - back * 0.92, fly ? 4 * D.h * q * (1 - q) : 0, pit); step(deer, s, g, 0.62, 0.10, 0.012, fly ? leap(q, 0.62) : null, low, back);
         B.neck.rotation.set(-0.16 * alert + 0.05 * g * Math.sin(s * 6.3) + 0.16 * Math.sin(q * Math.PI) * fly, -0.50 * alert, 0); B.head.rotation.set(0, -0.85 * alert, 0); B.tail.rotation.x = -1.0 * hold(u, D.t1 + 0.1, 99, 0.2); B["ear1"].rotation.set(0, 0.35 * alert * Math.sin(t * 13), 0); B["ear-1"].rotation.set(0, -0.35 * alert * Math.sin(t * 13), 0); } },
   ];
 

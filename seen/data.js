@@ -5,5 +5,5 @@
 // scene 이 있는 항목은 목록 칸과 상세에 그 3D 장면을 그대로 띄우고, 없으면 img 를 보인다.
 const SEEN = [
   { id: "akmu-paradise-of-rumors-gangneung", kind: "콘서트", title: "소문의 낙원", date: "2026.11.07", place: "강릉 스피드 스케이팅 경기장", time: "17:00", scene: "scene/paradise.html", poster: "img/paradise-first.webp" },
-  { id: "nissho-pass-hokkaido", kind: "여행", title: "닛쇼 고개", date: "2026.08.30", place: "홋카이도 시미즈초 닛쇼 고개 전망대", time: "16:48", ticket: "pass", frame: "enaga", scene: "scene/nissho.html", poster: "img/nissho-first.webp?v=20261223-14" },
+  { id: "nissho-pass-hokkaido", kind: "여행", title: "닛쇼 고개", date: "2026.08.30", place: "홋카이도 시미즈초 닛쇼 고개 전망대", time: "16:48", ticket: "pass", frame: "enaga", scene: "scene/nissho.html", poster: "img/nissho-first.webp?v=20261223-15" },
 ];

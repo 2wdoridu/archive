@@ -265,8 +265,8 @@ if (Q.has("still")) {
   canvas.addEventListener("dblclick", () => { held.x = held.y = 0; });
   document.documentElement.addEventListener("pointerleave", () => { tgt.x = tgt.y = 0; });
   addEventListener("message", e => { if (e.origin === location.origin && e.data?.type === "tilt") { tgt.x = cl(e.data.x); tgt.y = cl(e.data.y); if (e.data.k) zoomK.to = e.data.k; } });
-  // SEEN 상세가 휴대폰에서 꽉 찬 화면일 때만 보낸다. 톡 칠 때마다 다음 동물이 1초 빨리 온다
-  addEventListener("message", e => { if (e.origin === location.origin && e.data?.type === "tap" && !calm && wild.hurry?.(1)) uRustle.value = 1; });
+  // SEEN 상세가 휴대폰에서 꽉 찬 화면일 때만 보낸다. 톡 칠 때마다 다음 동물이 5초 빨리 온다
+  addEventListener("message", e => { if (e.origin === location.origin && e.data?.type === "tap" && !calm && wild.hurry?.(5)) uRustle.value = 1; });
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches; let last = performance.now(), t = 0;
   const tick = now => { if (LITE && now - last < 30) { requestAnimationFrame(tick); return; } const dt = Math.min(0.05, (now - last) / 1000); last = now; if (!calm) t += dt; uRustle.value = uRustle.value < 0.01 ? 0 : uRustle.value * Math.exp(-dt * 3.2);
     const k = 1 - Math.exp(-dt * 3.7); zoomK.now += (zoomK.to - zoomK.now) * k; const x = held.x + tgt.x * 0.07 * zoomK.now, y = held.y - tgt.y * 0.02 * zoomK.now; cur.x += (cl(x, LIM) - cur.x) * k; cur.y += (y - cur.y) * k;
