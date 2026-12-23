@@ -46,18 +46,20 @@ const KIND = {
   skin: { o: { roughness: 0.5, sheen: 0.5, sheenRoughness: 0.5, sheenColor: "#ff9f7a" }, h: "0.", skin: 1 },
   hair: { o: { roughness: 0.55, specularIntensity: 0.6 }, h: "0.", hair: 1 },
   brow: { o: { roughness: 0.6 }, h: "0." },
-  cotton: { o: { roughness: 0.88, sheen: 0.35, sheenRoughness: 0.7, sheenColor: "#9aa0ad" }, h: ".0010*nn(vObj*300.)+.0012*nn(vObj*vec3(55.,75.,55.))" },
-  knit: { o: { roughness: 0.92, sheen: 0.3, sheenRoughness: 0.8, sheenColor: "#ffffff" }, h: ".0009*nn(vObj*vec3(420.,240.,420.))" },
-  fleece: { o: { roughness: 1, sheen: 0.9, sheenRoughness: 0.55, sheenColor: "#3f414c" }, h: ".0042*nn(vObj*150.)+.0022*nn(vObj*330.)" },
-  nylon: { o: { roughness: 0.68, sheen: 0.35, sheenRoughness: 0.5, sheenColor: "#9fc0ac" }, h: ".0018*nn(vObj*vec3(60.,90.,60.))+.0004*nn(vObj*400.)" },
+  cotton: { o: { roughness: 0.88, sheen: 0.35, sheenRoughness: 0.7, sheenColor: "#9aa0ad" }, h: ".00012*nn(vObj*700.)" },
+  // 옥스포드: 색실과 흰 실이 바구니처럼 엇갈린 빳빳한 천. tone 은 실 색이 섞여 보이는 정도
+  oxford: { o: { roughness: 0.86, sheen: 0.15, sheenRoughness: 0.8, sheenColor: "#aab2c2" }, h: ".00016*nn(vObj*620.)", tone: ".84+.34*nn(vObj*vec3(430.,250.,430.))" },
+  knit: { o: { roughness: 0.92, sheen: 0.3, sheenRoughness: 0.8, sheenColor: "#ffffff" }, h: ".00016*nn(vObj*vec3(700.,380.,700.))" },
+  fleece: { o: { roughness: 1, sheen: 0.9, sheenRoughness: 0.55, sheenColor: "#3f414c" }, h: ".00045*nn(vObj*330.)" },
+  nylon: { o: { roughness: 0.68, sheen: 0.35, sheenRoughness: 0.5, sheenColor: "#9fc0ac" }, h: "0." },
   fur: { o: { roughness: 0.92, sheen: 0.5, sheenRoughness: 0.6, sheenColor: "#8a6a50" }, h: ".0030*nn(vObj*vec3(150.,150.,60.))" },
-  suede: { o: { roughness: 0.78 }, h: ".0009*nn(vObj*400.)" },
-  rubber: { o: { roughness: 0.6 }, h: ".0004*nn(vObj*300.)" }, gloss: { o: { roughness: 0.3 }, h: "0." }, ink: { o: { roughness: 0.42 }, h: "0." }, metal: { o: { roughness: 0.32, metalness: 0.9 }, h: "0." },
+  suede: { o: { roughness: 0.78 }, h: ".00015*nn(vObj*500.)" },
+  rubber: { o: { roughness: 0.6 }, h: ".0001*nn(vObj*400.)" }, gloss: { o: { roughness: 0.3 }, h: "0." }, ink: { o: { roughness: 0.42 }, h: "0." }, metal: { o: { roughness: 0.32, metalness: 0.9 }, h: "0." },
 };
 // 바람. 9초마다 한 번 크게 불고(첫 바람은 장면이 뜨고 2초 뒤) 그 사이에는 잔잔하다. blown 은 그때까지 바람이 지나간 거리
 const GW = 2 * Math.PI / 9, gust = t => (0.5 + 0.5 * Math.cos(GW * (t - 1.9))) ** 3, blown = t => { const a = GW * (t - 1.9); return 0.5 * t + 2 * (0.3125 * t + (0.46875 * Math.sin(a) + 0.09375 * Math.sin(2 * a) + 0.0104167 * Math.sin(3 * a)) / GW); };
 // 바람에 부푸는 옷자락과 머리카락. uFlow = [여기부터 위는 가만히, 가장 많이 움직이는 아래 끝, 폭(미터), 어긋남]. 몸 바깥쪽으로만 움직여 속옷이나 살을 뚫지 않는다
-const FLOW = { left: { shirt: [1.16, 0.63, 0.020], buttons: [1.16, 0.63, 0.020], label: [1.16, 0.63, 0.020], pants: [0.62, 0.08, 0.008], hair: [0, 0, 0.009] }, right: { jacket: [1.28, 0.78, 0.013], zip: [1.28, 0.78, 0.013], teeth: [1.28, 0.78, 0.013], logo: [1.28, 0.78, 0.013], shorts: [0.92, 0.58, 0.012], hair: [0, 0, 0.009] } };
+const FLOW = { left: { shirt: [1.10, 0.62, 0.014], buttons: [1.10, 0.62, 0.014], label: [1.10, 0.62, 0.014], stitch: [1.10, 0.62, 0.014], pants: [0.62, 0.05, 0.007], hair: [0, 0, 0.009] }, right: { jacket: [1.28, 0.78, 0.013], zip: [1.28, 0.78, 0.013], teeth: [1.28, 0.78, 0.013], logo: [1.28, 0.78, 0.013], shorts: [0.92, 0.58, 0.012], hair: [0, 0, 0.009] } };
 const flowGLSL = hair => `uniform float uTime,uWind;uniform vec4 uFlow;
 float flowH(vec3 q){float w=1.-smoothstep(uFlow.y,uFlow.x,q.y),a=atan(q.x,q.z),p=uFlow.w${hair ? "+aTan.w*9." : ""};w*=w;return w*uFlow.z*(.22+uWind)*(.5+.30*sin(a*5.+q.y*9.-uTime*5.2+p)+.20*sin(a*2.+q.y*4.-uTime*3.1+p*2.));}
 vec3 flowD(vec3 q){return vec3(q.x,0.,q.z)/max(.04,length(q.xz))${hair ? "+vec3(.8,0.,0.)" : ""};}\n`;
@@ -67,7 +69,7 @@ function clothMat(kind, map) {
     s.uniforms.uSize = s.uniforms.uSizeF = m.userData.size; s.uniforms.uLo = m.userData.lo;
     s.vertexShader = "attribute vec4 aCol;uniform float uSize;uniform vec3 uLo;varying vec4 vC;varying vec3 vObj;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvC=aCol;vObj=position*uSize+uLo;");
     s.fragmentShader = "uniform mat3 normalMatrix;uniform float uSizeF;varying vec4 vC;varying vec3 vObj;\n" + NOISE + `float hgt(vec3 q){return ${k.h.replaceAll("vObj", "q")};}\n` + s.fragmentShader
-      .replace("#include <map_fragment>", "#include <map_fragment>\n vec3 lin=pow(vC.rgb,vec3(2.2));diffuseColor.rgb*=lin;")
+      .replace("#include <map_fragment>", "#include <map_fragment>\n vec3 lin=pow(vC.rgb,vec3(2.2));" + (k.tone ? `lin*=mix(1.,${k.tone},clamp(1.6-length(fwidth(vObj))*330.,0.,1.));` : "") + "diffuseColor.rgb*=lin;")
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\n { float fw=clamp(1.4-length(fwidth(vObj))*260.,0.,1.); if(fw>0.){const vec2 e=vec2(.0009,0.);float h0=hgt(vObj);vec3 g=normalMatrix*(vec3(hgt(vObj+e.xyy),hgt(vObj+e.yxy),hgt(vObj+e.yyx))-h0)/e.x*uSizeF;normal=normalize(normal-fw*(g-normal*dot(g,normal)));} }`)
       .replace("#include <aomap_fragment>", `{ float ao=${kind === "gloss" ? "mix(vC.a,1.,.65)" : k.skin ? "mix(vC.a,1.,.35)" : "vC.a"}; vec3 aoc=${k.skin ? "pow(vec3(ao),vec3(.75,1.15,1.3))" : "vec3(ao)"}; reflectedLight.indirectDiffuse*=aoc*mix(.75,1.12,ao); reflectedLight.indirectSpecular*=ao*ao; reflectedLight.directDiffuse*=mix(vec3(1.),aoc,.45); reflectedLight.directSpecular*=ao;
         ${k.skin ? "float wrap=1.-abs(dot(normal,normalize(vViewPosition)));reflectedLight.indirectDiffuse+=lin*vec3(.16,.055,.03)*(.35+wrap)*ao;" : ""} }`);
