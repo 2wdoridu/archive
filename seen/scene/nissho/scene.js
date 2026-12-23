@@ -10,7 +10,7 @@ let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 214748364
 // scene.js 를 부를 때 붙인 ?v= 를 딸린 파일에도 그대로 붙인다(새 파일과 옛 파일이 섞이지 않게)
 const VER = new URL(import.meta.url).search, url = f => new URL(f + VER, import.meta.url).href, { unpack } = await import(url("unpack.js"));
 const [meta, packed, letters, skyTex, badgeTex] = await Promise.all([
-  fetch(url("art/people.json")).then(r => r.json()), fetch(url("art/people.pack")).then(r => new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()), fetch(url("art/letters.json")).then(r => r.json()),
+  fetch(url("art/people.web.json")).then(r => r.json()), fetch(url("art/people.pack")).then(r => new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()), fetch(url("art/letters.json")).then(r => r.json()),
   new THREE.TextureLoader().loadAsync(url("art/sky.webp")), new THREE.TextureLoader().loadAsync(url("art/badge.png"))]);
 const bin = unpack(new Uint8Array(packed), meta);
 skyTex.colorSpace = badgeTex.colorSpace = THREE.SRGBColorSpace;
@@ -22,7 +22,7 @@ const fit = () => { const css = canvas.clientWidth || W, w = Math.round(Math.min
 fit(); addEventListener("resize", fit);
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(28, W / H, 0.1, 9000);
 const HOME = V3(0, 1.90, 7.0), LOOK = V3(0.0, 1.30, 0), SUN = V3(-0.62, 0.78, 0.62).normalize(), HAZE = new THREE.Color("#bcd8ea");
-const uTime = { value: 0 }, uRustle = { value: 0 };   // uRustle: 화면을 톡 쳤을 때 덤불과 풀이 부스럭거리는 정도
+const uTime = { value: 0 }, uRustle = { value: 0 }, uWind = { value: 0 };   // uWind: 바람 세기 0.18~1. uRustle: 화면을 톡 쳤을 때 덤불과 풀이 부스럭거리는 정도
 // ?zoom=0.9 장면을 작게, ?down=0.08 화면 높이의 그 비율만큼 아래로(SEEN 상세 카드의 테두리 장식 자리). 강릉 장면과 같은 뜻
 { const z = parseFloat(Q.get("zoom")), d = parseFloat(Q.get("down")); if (z > 0) cam.zoom = z; if (d) cam.setViewOffset(W, H, 0, -d * H, W, H); cam.updateProjectionMatrix(); }
 
@@ -54,6 +54,13 @@ const KIND = {
   suede: { o: { roughness: 0.78 }, h: ".0009*nn(vObj*400.)" },
   rubber: { o: { roughness: 0.6 }, h: ".0004*nn(vObj*300.)" }, gloss: { o: { roughness: 0.3 }, h: "0." }, ink: { o: { roughness: 0.42 }, h: "0." }, metal: { o: { roughness: 0.32, metalness: 0.9 }, h: "0." },
 };
+// 바람. 9초마다 한 번 크게 불고(첫 바람은 장면이 뜨고 2초 뒤) 그 사이에는 잔잔하다. blown 은 그때까지 바람이 지나간 거리
+const GW = 2 * Math.PI / 9, gust = t => (0.5 + 0.5 * Math.cos(GW * (t - 1.9))) ** 3, blown = t => { const a = GW * (t - 1.9); return 0.5 * t + 2 * (0.3125 * t + (0.46875 * Math.sin(a) + 0.09375 * Math.sin(2 * a) + 0.0104167 * Math.sin(3 * a)) / GW); };
+// 바람에 부푸는 옷자락과 머리카락. uFlow = [여기부터 위는 가만히, 가장 많이 움직이는 아래 끝, 폭(미터), 어긋남]. 몸 바깥쪽으로만 움직여 속옷이나 살을 뚫지 않는다
+const FLOW = { left: { shirt: [1.16, 0.63, 0.020], buttons: [1.16, 0.63, 0.020], label: [1.16, 0.63, 0.020], pants: [0.62, 0.08, 0.008], hair: [0, 0, 0.009] }, right: { jacket: [1.28, 0.78, 0.013], zip: [1.28, 0.78, 0.013], teeth: [1.28, 0.78, 0.013], logo: [1.28, 0.78, 0.013], shorts: [0.92, 0.58, 0.012], hair: [0, 0, 0.009] } };
+const flowGLSL = hair => `uniform float uTime,uWind;uniform vec4 uFlow;
+float flowH(vec3 q){float w=1.-smoothstep(uFlow.y,uFlow.x,q.y),a=atan(q.x,q.z),p=uFlow.w${hair ? "+aTan.w*9." : ""};w*=w;return w*uFlow.z*(.22+uWind)*(.5+.30*sin(a*5.+q.y*9.-uTime*5.2+p)+.20*sin(a*2.+q.y*4.-uTime*3.1+p*2.));}
+vec3 flowD(vec3 q){return vec3(q.x,0.,q.z)/max(.04,length(q.xz))${hair ? "+vec3(.8,0.,0.)" : ""};}\n`;
 function clothMat(kind, map) {
   const k = KIND[kind], m = new THREE.MeshPhysicalMaterial({ ...k.o, map: map || null });
   m.onBeforeCompile = s => {
@@ -80,7 +87,11 @@ function clothMat(kind, map) {
       void main() {`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
         { hT=normalize(vT.xyz-normal*dot(vT.xyz,normal)); vec3 B=cross(normal,hT); float du=.010;vec3 k=clamp(1.5-fwidth(vU)*vec3(7.,17.,41.)*2.2,0.,1.);float fd=1.,a=strand(vU,vT.w,k),b=strand(vU+du,vT.w,k); normal=normalize(normal-B*(b-a)/du*.085*fd); hT=normalize(hT-normal*dot(hT,normal)+normal*(a-.5)*.22); diffuseColor.rgb*=mix(1.,.62+.76*a,fd); }`); }; }
-  m.customProgramCacheKey = () => "cloth-" + kind + !!map; return m;
+  { const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s); if (!m.userData.flow) return; s.uniforms.uTime = uTime; s.uniforms.uWind = uWind; s.uniforms.uFlow = m.userData.flow;
+    s.vertexShader = s.vertexShader.replace("void main() {", flowGLSL(k.hair) + "void main() {").replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>
+      vec3 fq=position*uSize+uLo,fd=flowD(fq);float fh=flowH(fq);{const vec2 e=vec2(.005,0.);vec3 g=(vec3(flowH(fq+e.xyy),flowH(fq+e.yxy),flowH(fq+e.yyx))-fh)/e.x;objectNormal=normalize(objectNormal-g*dot(fd,objectNormal));}`)
+      .replace("vC=aCol;", "transformed+=fd*fh/uSize;vC=aCol;"); }; }
+  m.customProgramCacheKey = () => "cloth-" + kind + !!map + !!m.userData.flow; return m;
 }
 
 // ── 사람
@@ -99,6 +110,7 @@ for (const [who, d] of Object.entries(meta)) {
     if (p.uv === "tee") { const uv = new Float32Array(p.nv * 2); for (let i = 0; i < p.nv; i++) { const x = P[i * 4] / 65535 * p.size + p.lo[0], y = P[i * 4 + 1] / 65535 * p.size + p.lo[1]; uv.set(N[i * 4 + 2] > 20 ? [(x + 0.17) / 0.34, (y - 0.83) / 0.34] : [0, 0], i * 2); } geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); }
     geo.boundingSphere = new THREE.Sphere(V3(0.5, 0.5, 0.5), 1);
     const m = clothMat(p.mat === "hair" && p.tan === undefined ? "brow" : p.mat, p.uv ? teeText : null); m.userData = { size: { value: p.size }, lo: { value: V3(...p.lo) } };
+    const fl = !(p.name === "teeth" && p.mat !== "metal") && FLOW[who][p.name]; if (fl) { let [a, b, amp] = fl; if (p.name === "hair") { let lo = 65535, hi = 0; for (let i = 1; i < P.length; i += 4) { lo = Math.min(lo, P[i]); hi = Math.max(hi, P[i]); } a = p.lo[1] + hi / 65535 * p.size; b = p.lo[1] + lo / 65535 * p.size; } m.userData.flow = { value: new THREE.Vector4(a, b, amp, who === "left" ? 0 : 2.4) }; }
     const o = new THREE.Mesh(geo, m); o.name = p.name; o.scale.setScalar(p.size); o.position.set(...p.lo); if (p.head) o.position.sub(pivot);
     o.castShadow = !/eyes|smile|brows|mouth|tongue|teeth/.test(p.name); o.receiveShadow = true; (p.head ? head : g).add(o);
   }
@@ -167,10 +179,12 @@ const FZ = -2.35;
   const n = 284, im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.016, 0.67, 0.016), iron, n), M = new THREE.Matrix4(); for (let i = 0; i < n; i++) im.setMatrixAt(i, M.makeTranslation((i - n / 2 + 0.5) * 0.112, 0.465, FZ + 0.012)); im.castShadow = im.receiveShadow = true; scene.add(im);
 }
 
+let drift = () => {};
 // ── 비탈: 잎을 하나하나 붙인 덤불, 풀, 들꽃
 const slope = (x, z) => { const t = Math.max(0, FZ - 0.35 - z); return -0.02 - 0.10 * t - 0.028 * t * t; };
-const sway = (m, amt) => { m.onBeforeCompile = s => { s.uniforms.uTime = uTime; s.uniforms.uRustle = uRustle; s.vertexShader = "uniform float uTime,uRustle;\n" + s.vertexShader.replace("#include <project_vertex>", `vec4 mvPosition=instanceMatrix*vec4(transformed,1.);vec3 ip=instanceMatrix[3].xyz;
-    float w=sin(uTime*1.4+ip.x*1.1+ip.z*.6)+.5*sin(uTime*3.1+ip.x*3.7+ip.y*5.)+uRustle*4.*sin(uTime*17.+ip.x*7.+ip.y*9.);mvPosition.x+=w*${amt};mvPosition.y+=w*${amt}*.35;mvPosition=modelViewMatrix*mvPosition;gl_Position=projectionMatrix*mvPosition;`); }; return m; };
+// blade: 풀잎처럼 뿌리는 두고 끝만 눕는다(폭은 키에 비례)
+const sway = (m, amt, blade = false) => { m.onBeforeCompile = s => { s.uniforms.uTime = uTime; s.uniforms.uRustle = uRustle; s.uniforms.uWind = uWind; s.vertexShader = "uniform float uTime,uRustle,uWind;\n" + s.vertexShader.replace("#include <project_vertex>", `vec4 mvPosition=instanceMatrix*vec4(transformed,1.);vec3 ip=instanceMatrix[3].xyz;
+    float w=sin(uTime*1.4+ip.x*1.1+ip.z*.6)+.5*sin(uTime*3.1+ip.x*3.7+ip.y*5.);w=w*(.5+2.2*uWind)+uWind*1.6+uRustle*4.*sin(uTime*17.+ip.x*7.+ip.y*9.);w*=${amt}${blade ? "*position.y*position.y*length(instanceMatrix[1].xyz)" : ""};mvPosition.x+=w;mvPosition.y-=abs(w)*.3;mvPosition=modelViewMatrix*mvPosition;gl_Position=projectionMatrix*mvPosition;`); }; return m; };
 {
   const gnd = new THREE.PlaneGeometry(60, 16, 90, 40); gnd.rotateX(-Math.PI / 2); gnd.translate(0, 0, FZ - 8.1); { const p = gnd.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, slope(p.getX(i), p.getZ(i)) - 0.03); gnd.computeVertexNormals(); }
   mesh(gnd, std({ color: "#3d5a22", roughness: 1 })).castShadow = false;
@@ -180,7 +194,7 @@ const sway = (m, amt) => { m.onBeforeCompile = s => { s.uniforms.uTime = uTime; 
   for (let i = 0; i < 46; i++) { const x = -7 + i * 0.31 + rnd() * 0.3, right = Math.max(0, Math.min(1, (x - 0.7) / 1.0)); bush(x, -3.5 - rnd() * 1.2, 0.36 + rnd() * 0.22, 0.75 + rnd() * 0.35 + right * 0.55, rnd()); }
   for (let i = 0; i < 30; i++) { const x = 0.95 + rnd() * 4.4; bush(x, -4.3 - rnd() * 1.4, 0.5 + rnd() * 0.3, 1.75 + rnd() * 0.65 + Math.min(1, (x - 0.9) * 0.6) * 0.45, rnd()); }
   for (let i = 0; i < 40; i++) bush(-9 + rnd() * 18, -5.5 - rnd() * 5, 0.7 + rnd() * 0.5, 1.2 + rnd() * 0.7, rnd());
-  const per = LITE ? 420 : 1350, count = b => Math.round(per * Math.min(2.4, Math.max(0.6, b[3] * (b[4] + b[3]) / 0.42))), im = new THREE.InstancedMesh(leaf, sway(std({ roughness: 0.62, side: THREE.DoubleSide }), "0.006"), bushes.reduce((a, b) => a + count(b), 0)), M = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(), Zp = V3(0, 0, 1), d = V3(), pos = V3();
+  const per = LITE ? 420 : 1350, count = b => Math.round(per * Math.min(2.4, Math.max(0.6, b[3] * (b[4] + b[3]) / 0.42))), im = new THREE.InstancedMesh(leaf, sway(std({ roughness: 0.62, side: THREE.DoubleSide }), "0.008"), bushes.reduce((a, b) => a + count(b), 0)), M = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(), Zp = V3(0, 0, 1), d = V3(), pos = V3();
   let k = 0; const A = new THREE.Color("#2f5320"), B = new THREE.Color("#8fae3f"), C2 = new THREE.Color("#4d7f38");
   for (const b of bushes) for (let i = 0, n = count(b), [x, y, z, r, h, tone] = b; i < n; i++) {
     d.set(rnd() * 2 - 1, rnd() * 2 - 0.9, rnd() * 2 - 0.7); if (d.lengthSq() > 1.1) d.normalize(); d.normalize();
@@ -191,10 +205,14 @@ const sway = (m, amt) => { m.onBeforeCompile = s => { s.uniforms.uTime = uTime; 
   const core = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), std({ color: "#2a451c", roughness: 1 }), bushes.length); bushes.forEach(([x, y, z, r, h], i) => core.setMatrixAt(i, M.compose(V3(x, y, z), new THREE.Quaternion(), V3(r * 0.7, h * 0.72, r * 0.7)))); scene.add(core);
   // 풀
   const bl = new THREE.BufferGeometry(); bl.setAttribute("position", new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, -0.36, 0.5, 0.10, 0.36, 0.5, 0.10, 0, 1, 0.38], 3)); bl.setAttribute("normal", new THREE.Float32BufferAttribute([0, 0.8, 0.6, 0, 0.8, 0.6, 0, 0.8, 0.6, 0, 0.8, 0.6, 0, 0.9, 0.4], 3)); bl.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
-  const n = LITE ? 7000 : 15000, gr = new THREE.InstancedMesh(bl, sway(std({ roughness: 0.7, side: THREE.DoubleSide }), "0.008"), n), E = new THREE.Euler(), G1 = new THREE.Color("#4d7a22"), G2 = new THREE.Color("#b5cc52");
+  const n = LITE ? 7000 : 15000, gr = new THREE.InstancedMesh(bl, sway(std({ roughness: 0.7, side: THREE.DoubleSide }), "0.085", true), n), E = new THREE.Euler(), G1 = new THREE.Color("#4d7a22"), G2 = new THREE.Color("#b5cc52");
   for (let i = 0; i < n; i++) { const near = i < n * 0.16, x = -7 + rnd() * 14, z = near ? FZ + 0.10 - rnd() * 0.2 : FZ - 0.12 - Math.pow(rnd(), 1.3) * 1.8, h = near ? 0.05 + rnd() * 0.10 : (0.16 + rnd() * 0.34); q.setFromEuler(E.set((rnd() - 0.5) * 0.6, rnd() * 6.28, (rnd() - 0.5) * 0.5)); gr.setMatrixAt(i, M.compose(V3(x, near ? 0 : slope(x, z), z), q, V3(0.010 + rnd() * 0.010, h, h))); gr.setColorAt(i, c.copy(G1).lerp(G2, rnd())); }
   gr.receiveShadow = true; gr.frustumCulled = false; scene.add(gr);
-  const fl = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), sway(std({ roughness: 0.7 }), "0.012"), 220); for (let i = 0; i < 220; i++) { const x = -5 + rnd() * 10, z = FZ - 0.3 - rnd() * 1.1, s = 0.010 + rnd() * 0.012; fl.setMatrixAt(i, M.compose(V3(x, slope(x, z) + 0.28 + rnd() * 0.34, z), q.identity(), V3(s, s * 0.7, s))); fl.setColorAt(i, c.set(["#f2c230", "#f2c230", "#e7a7bd", "#ffffff", "#b58ac9"][rnd() * 5 | 0])); } fl.frustumCulled = false; scene.add(fl);
+  const fl = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), sway(std({ roughness: 0.7 }), "0.011"), 220); for (let i = 0; i < 220; i++) { const x = -5 + rnd() * 10, z = FZ - 0.3 - rnd() * 1.1, s = 0.010 + rnd() * 0.012; fl.setMatrixAt(i, M.compose(V3(x, slope(x, z) + 0.28 + rnd() * 0.34, z), q.identity(), V3(s, s * 0.7, s))); fl.setColorAt(i, c.set(["#f2c230", "#f2c230", "#e7a7bd", "#ffffff", "#b58ac9"][rnd() * 5 | 0])); } fl.frustumCulled = false; scene.add(fl);
+  // 바람에 날아가는 잎. 두 사람 앞뒤로만 지나가고, 처음에는 모두 화면 왼쪽 밖에 있다가 첫 바람에 들어온다
+  const nf = LITE ? 18 : 26, fly = new THREE.InstancedMesh(leaf, std({ roughness: 0.6, side: THREE.DoubleSide }), nf), F = Array.from({ length: nf }, (_, i) => ({ x: rnd() * 7, z: i % 3 ? -0.75 - rnd() * 1.2 : 0.85 + rnd() * 1.1, y: 0.35 + rnd() * 2.1, v: 0.8 + rnd() * 0.45, p: rnd() * 6.28, s: 0.050 + rnd() * 0.026 }));
+  F.forEach((_, i) => fly.setColorAt(i, c.set(["#7ea23a", "#a9bd4a", "#d9b440", "#5f8a35", "#cf8a3a"][i % 5]))); fly.castShadow = true; fly.frustumCulled = false; scene.add(fly);
+  drift = t => { const D = blown(t); F.forEach((f, i) => { const x = -9 + (f.x + D * f.v) % 14; q.setFromEuler(E.set(D * 2.6 * f.v + f.p, D * 1.7 + f.p * 2, f.p + 0.7 * Math.sin(t * 2.3 + f.p))); fly.setMatrixAt(i, M.compose(V3(x, Math.max(0.05, f.y + 0.20 * Math.sin(t * 1.3 + f.p) + 0.06 * Math.sin(t * 3.9 + f.p * 3)), f.z), q, V3(f.s, f.s, f.s))); }); fly.instanceMatrix.needsUpdate = true; };
   // 길 굽음 표지
   const st = new THREE.Group(); st.position.set(-1.42, 0, FZ - 0.75); scene.add(st); mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.9, 12), std({ color: "#d9d9d6" }), 0, 0.1, 0, st);
   mesh(new RoundedBoxGeometry(0.17, 0.22, 0.012, 3, 0.005), [0, 1, 2, 3, 4, 5].map(i => i === 4 ? std({ roughness: 0.5, map: tex(170, 220, x => { x.fillStyle = "#f4f2ee"; x.fillRect(0, 0, 170, 220); x.fillStyle = "#d3202c"; x.beginPath(); x.moveTo(95, 25); x.lineTo(145, 25); x.lineTo(80, 110); x.lineTo(145, 195); x.lineTo(95, 195); x.lineTo(28, 110); x.fill(); }) }) : std({ color: "#ddd" })), 0, 0.47, 0.018, st);
@@ -230,9 +248,9 @@ const R = HOME.clone().sub(LOOK), rad = R.length(), pit0 = Math.asin(R.y / rad),
 const tgt = { x: 0, y: 0 }, held = { x: 0, y: 0 }, cur = { x: 0, y: 0 }; const zoomK = { to: 1, now: 1 }; let drag = null;   // zoomK: 각도 폭 배율(SEEN 상세가 보내 준다)
 const LIM = 1.0;   // 끌어서 도는 최대 각도(라디안)
 const place = (yaw, pit) => { const p = pit0 + pit, d = rad * (1 - 0.04 * Math.abs(yaw)); cam.position.set(LOOK.x + d * Math.cos(p) * Math.sin(yaw), LOOK.y + d * Math.sin(p), LOOK.z + d * Math.cos(p) * Math.cos(yaw)); cam.lookAt(LOOK); };
-const wild = { seen: 0, act: null };   // seen: 여우가 멈춰 있을 때 두 사람이 살짝 내려다보는 정도
-const pose = (t, yaw, pit) => { uTime.value = t; wild.act?.(t); let i = 0; for (const { g, head } of Object.values(folk)) { const f = t + i * 1.9; g.scale.set(1, 1 + 0.0022 * Math.sin(f * 1.7), 1); g.rotation.z = 0.006 * Math.sin(f * 0.8); head.rotation.set(-pit * 0.35 + 0.16 * wild.seen + 0.012 * Math.sin(f * 0.9), cl(yaw, 0.5) * 0.28, 0.022 * Math.sin(f * 0.8 + 0.6)); i++; } };
-const wildReady = import(url("animals.js")).then(m => m.loadAnimals({ THREE, scene, clothMat, slope, url, wild }));
+const wild = { seen: 0, act: null, first: Q.get("act")?.split(",").map(Number) || [0, 0, 0].map(() => Q.has("still") ? 0 : Math.floor(Math.random() * 3)) };   // first: 여우·사슴·곰의 첫 동작(0~2). 볼 때마다 다르게, ?act=2,0,1 로 정할 수 있다. seen: 여우가 앞에 있을 때 두 사람이 살짝 내려다보는 정도
+const pose = (t, yaw, pit) => { uTime.value = t; uWind.value = 0.18 + 0.82 * gust(t); drift(t); wild.act?.(t); let i = 0; for (const { g, head } of Object.values(folk)) { const f = t + i * 1.9; g.scale.set(1, 1 + 0.0022 * Math.sin(f * 1.7), 1); g.rotation.z = 0.006 * Math.sin(f * 0.8); head.rotation.set(-pit * 0.35 + 0.16 * wild.seen + 0.012 * Math.sin(f * 0.9), cl(yaw, 0.5) * 0.28, 0.022 * Math.sin(f * 0.8 + 0.6)); i++; } };
+const wildReady = import(url("animals.js")).then(m => m.loadAnimals({ THREE, scene, clothMat, slope, url, wild })).then(() => { renderer.compileAsync?.(scene, cam); });   // 첫 동물이 나올 때 멈칫하지 않게 미리 준비한다
 if (Q.has("still")) {
   await wildReady;
   const n = k => Q.get(k)?.split(",").map(Number), v = n("v") || [0, 0]; place(v[0], v[1]); pose(parseFloat(Q.get("t")) || 0, v[0], v[1]);
